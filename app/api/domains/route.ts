@@ -375,7 +375,6 @@ export async function POST(request: NextRequest) {
         // A record for root domain (use '@' for root domain in Cloudflare API)
         // TTL: 1 = Auto (Cloudflare uses 1 for auto TTL)
         // Proxied: true = Orange cloud (ON)
-        const trimmedIp = cpanel_ip.trim()
         console.log(`Creating A record for zone ${zone.id} with IP ${trimmedIp}`)
         const aRecord = await cfClient.createDNSRecord(zone.id, {
           type: 'A',
