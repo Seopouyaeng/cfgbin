@@ -35,12 +35,26 @@ export async function POST(request: NextRequest) {
 
     const supabase = createServerClient()
 
+    // Get app URL from environment variable
+    // For Edge Runtime, we need to ensure the env var is available
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
+    const redirectUrl = `${appUrl}/verify-pin`
+    
+    // Log for debugging (only in development)
+    if (process.env.NODE_ENV === 'development') {
+      console.log('Registration redirect URL:', {
+        appUrl,
+        redirectUrl,
+        hasEnvVar: !!process.env.NEXT_PUBLIC_APP_URL,
+      })
+    }
+
     // Sign up new user
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
-        emailRedirectTo: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/verify-pin`,
+        emailRedirectTo: redirectUrl,
       },
     })
 

@@ -72,6 +72,10 @@ export function DeleteConfirmDialog({
               placeholder="delete"
               disabled={isDeleting}
               className="font-mono text-center"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck="false"
             />
           </div>
 
@@ -87,6 +91,10 @@ export function DeleteConfirmDialog({
               disabled={isDeleting}
               className="font-mono text-center text-lg tracking-widest"
               maxLength={6}
+              autoComplete="new-password"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck="false"
             />
             {pinError && (
               <p className="text-sm text-red-600 mt-1">{pinError}</p>

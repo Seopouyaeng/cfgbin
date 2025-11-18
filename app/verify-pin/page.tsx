@@ -138,7 +138,7 @@ export default function VerifyPinPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
+          <form onSubmit={handleSubmit} className="space-y-6" autoComplete="off">
             <div className="flex justify-center gap-2">
               {pin.map((digit, index) => (
                 <input
@@ -154,6 +154,10 @@ export default function VerifyPinPage() {
                   className="w-12 h-14 text-center text-2xl font-semibold border-2 rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
                   disabled={isSubmitting}
                   autoFocus={index === 0}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck="false"
                 />
               ))}
             </div>

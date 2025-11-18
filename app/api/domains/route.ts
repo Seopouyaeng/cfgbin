@@ -187,6 +187,15 @@ export async function POST(request: NextRequest) {
     }
     const { domain_name, cloudflare_account_id, cpanel_ip, note } = body
 
+    // Log received data for debugging
+    console.log('Received domain creation request:', {
+      domain_name,
+      cloudflare_account_id,
+      cpanel_ip: cpanel_ip ? `${cpanel_ip.substring(0, 10)}...` : 'null/undefined',
+      hasCpanelIp: !!cpanel_ip,
+      cpanelIpType: typeof cpanel_ip,
+    })
+
     // Validation
     if (!domain_name || !cloudflare_account_id) {
       return NextResponse.json(
@@ -325,27 +334,57 @@ export async function POST(request: NextRequest) {
     }
 
     // Auto setup DNS records if cPanel IP provided
+    console.log('Checking cPanel IP for DNS setup:', {
+      cpanel_ip,
+      hasCpanelIp: !!cpanel_ip,
+      trimmed: cpanel_ip ? cpanel_ip.trim() : null,
+      willSetup: !!(cpanel_ip && cpanel_ip.trim()),
+    })
+    
     if (cpanel_ip && cpanel_ip.trim()) {
       try {
-        console.log(`Setting up DNS records for domain ${domain_name} with IP ${cpanel_ip}, zone status: ${zone.status}`)
+        const trimmedIp = cpanel_ip.trim()
+        console.log(`Setting up DNS records for domain ${domain_name} with IP ${trimmedIp}, zone status: ${zone.status}`)
         
-        // Wait a bit if zone is still pending (sometimes DNS API needs a moment)
-        if (zone.status !== 'active') {
-          console.log(`Zone ${zone.id} is ${zone.status}, waiting 2 seconds before creating DNS records...`)
+        // Wait for zone to be active (retry up to 5 times with 2 second intervals)
+        let zoneActive = zone.status === 'active'
+        let retryCount = 0
+        const maxRetries = 5
+        
+        while (!zoneActive && retryCount < maxRetries) {
+          console.log(`Zone ${zone.id} is ${zone.status}, waiting 2 seconds before retry ${retryCount + 1}/${maxRetries}...`)
           await new Promise(resolve => setTimeout(resolve, 2000))
+          
+          // Check zone status again
+          try {
+            const updatedZone = await cfClient.getZone(zone.id)
+            zoneActive = updatedZone.status === 'active'
+            console.log(`Zone status check: ${updatedZone.status} (active: ${zoneActive})`)
+          } catch (zoneError: any) {
+            console.error('Error checking zone status:', zoneError?.message)
+            // Continue anyway, might work
+            zoneActive = true
+          }
+          retryCount++
+        }
+        
+        if (!zoneActive) {
+          console.warn(`Zone ${zone.id} still not active after ${maxRetries} retries, proceeding anyway...`)
         }
 
         // A record for root domain (use '@' for root domain in Cloudflare API)
         // TTL: 1 = Auto (Cloudflare uses 1 for auto TTL)
         // Proxied: true = Orange cloud (ON)
+        const trimmedIp = cpanel_ip.trim()
+        console.log(`Creating A record for zone ${zone.id} with IP ${trimmedIp}`)
         const aRecord = await cfClient.createDNSRecord(zone.id, {
           type: 'A',
           name: '@', // '@' represents root domain in Cloudflare API
-          content: cpanel_ip.trim(),
+          content: trimmedIp,
           ttl: 1, // Auto TTL
           proxied: true, // Proxy ON (Orange cloud)
         })
-        console.log('Created A record:', aRecord)
+        console.log('Created A record:', JSON.stringify(aRecord, null, 2))
 
         // Save A record to database
         if (aRecord.id) {
@@ -370,6 +409,7 @@ export async function POST(request: NextRequest) {
         // CNAME for www (use 'www' as name, '@' as content for root domain)
         // TTL: 1 = Auto (Cloudflare uses 1 for auto TTL)
         // Proxied: true = Orange cloud (ON)
+        console.log(`Creating CNAME record for zone ${zone.id}`)
         const cnameRecord = await cfClient.createDNSRecord(zone.id, {
           type: 'CNAME',
           name: 'www',
@@ -377,7 +417,7 @@ export async function POST(request: NextRequest) {
           ttl: 1, // Auto TTL
           proxied: true, // Proxy ON (Orange cloud)
         })
-        console.log('Created CNAME record:', cnameRecord)
+        console.log('Created CNAME record:', JSON.stringify(cnameRecord, null, 2))
 
         // Save CNAME record to database
         if (cnameRecord.id) {
@@ -404,14 +444,21 @@ export async function POST(request: NextRequest) {
         // Log detailed error for debugging
         const errorDetails = {
           error: dnsError.message,
+          errorName: dnsError.name,
           code: dnsError.code,
+          stack: dnsError.stack?.substring(0, 500),
           response: dnsError.response?.data,
           zoneId: zone.id,
           zoneStatus: zone.status,
           cpanelIp: cpanel_ip,
           domainName: domain_name
         }
-        console.error('DNS setup error:', errorDetails)
+        console.error('DNS setup error:', JSON.stringify(errorDetails, null, 2))
+        
+        // If it's a CloudflareAPIError, log the errors array
+        if (dnsError.errors && Array.isArray(dnsError.errors)) {
+          console.error('Cloudflare API errors:', JSON.stringify(dnsError.errors, null, 2))
+        }
         
         // Decrypt sensitive data before returning response
         const decryptedDomain = {
